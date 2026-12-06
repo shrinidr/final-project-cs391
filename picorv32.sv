@@ -2565,7 +2565,8 @@ module picorv32_axi #(
 
 	parameter L1_LINES = 64,
 	parameter L1_LINE_WORDS = 4,
-	parameter SB_DEPTH = 4
+	parameter SB_DEPTH = 4,
+	parameter CACHE_STATS = 1
 ) (
 	input clk, resetn,
 	output trap,
@@ -2684,7 +2685,8 @@ module picorv32_axi #(
 	picorv32_cache #(
 		.L1_LINES     (L1_LINES     ),
 		.L1_LINE_WORDS(L1_LINE_WORDS),
-		.SB_DEPTH     (SB_DEPTH     )
+		.SB_DEPTH     (SB_DEPTH     ),
+		.CACHE_STATS  (CACHE_STATS  )
 	) l1_cache ( 
 		.clk(clk),
 		.resetn(resetn),
