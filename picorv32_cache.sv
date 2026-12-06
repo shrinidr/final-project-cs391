@@ -3,7 +3,8 @@ module picorv32_cache #(
 	// Parameterize Configuration for L1 Direct Mapped Cache
 	parameter L1_LINES      = 64,
 	parameter L1_LINE_WORDS = 4,
-	parameter SB_DEPTH      = 4
+	parameter SB_DEPTH      = 4,
+	parameter CACHE_STATS   = 0
 	) (
 	input clk, resetn,
 	// Native PicoRV32 memory interface
@@ -205,4 +206,30 @@ module picorv32_cache #(
 			endcase
 		end
 	end
+
+	generate if (CACHE_STATS) begin : cache_stats
+		logic [31:0] read_hits, read_misses, write_hits, write_misses;
+		logic last_cycle_fill_done;
+		always_ff @(posedge clk) begin
+			if (~resetn) begin
+				read_hits    <= '0;
+				read_misses  <= '0;
+				write_hits   <= '0;
+				write_misses <= '0;
+				last_cycle_fill_done <= 0;
+			end
+			else begin
+				last_cycle_fill_done <= fill_done;
+				if (hit && cpu_wstrb == 0 && ~(last_cycle_fill_done)) // READ HIT
+					read_hits <= read_hits + 1;
+				if (miss && l1_cache_state == IDLE && l1_cache_state_n == FILL) // READ MISS
+					read_misses <= read_misses + 1;
+				if (hit && sb_push) // WRITE HIT
+					write_hits <= write_hits + 1;
+				if (miss && sb_push) // WRITE MISS
+					write_misses <= write_misses + 1;
+
+			end
+		end
+	end endgenerate
 endmodule 
