@@ -2561,7 +2561,11 @@ module picorv32_axi #(
 	parameter [31:0] LATCHED_IRQ = 32'h ffff_ffff,
 	parameter [31:0] PROGADDR_RESET = 32'h 0000_0000,
 	parameter [31:0] PROGADDR_IRQ = 32'h 0000_0010,
-	parameter [31:0] STACKADDR = 32'h ffff_ffff
+	parameter [31:0] STACKADDR = 32'h ffff_ffff,
+
+	parameter L1_LINES = 64,
+	parameter L1_LINE_WORDS = 4,
+	parameter SB_DEPTH = 4
 ) (
 	input clk, resetn,
 	output trap,
@@ -2637,12 +2641,17 @@ module picorv32_axi #(
 	wire        mem_instr;
 	wire        mem_ready;
 	wire [31:0] mem_rdata;
-
-	// TODO core > cache > axi adapter. 
-	//	dispatch to axi eagerly...
-	//	how to handle resetting when cache hit? 
-	//		maybe propagate reset signal XD
 	
+	wire        cpu_valid;
+	wire [31:0] cpu_addr;
+	wire [31:0] cpu_wdata;
+	wire [ 3:0] cpu_wstrb;
+	wire        cpu_instr;
+	wire        cpu_ready;
+	wire [31:0] cpu_rdata;
+
+
+
 	picorv32_axi_adapter axi_adapter (
 		.clk            (clk            ),
 		.resetn         (resetn         ),
@@ -2671,6 +2680,37 @@ module picorv32_axi #(
 		.mem_wstrb      (mem_wstrb      ),
 		.mem_rdata      (mem_rdata      )
 	);
+
+	picorv32_cache #(
+		.L1_LINES     (L1_LINES     ),
+		.L1_LINE_WORDS(L1_LINE_WORDS),
+		.SB_DEPTH     (SB_DEPTH     )
+	) l1_cache ( 
+		.clk(clk),
+		.resetn(resetn),
+		.flush(),
+
+		.clean(),
+		.hit(),
+		.miss(),
+
+		.cpu_valid(cpu_valid),
+                .cpu_addr (cpu_addr ),
+                .cpu_wdata(cpu_wdata),
+                .cpu_wstrb(cpu_wstrb),
+                .cpu_instr(cpu_instr),
+                .cpu_ready(cpu_ready),
+                .cpu_rdata(cpu_rdata),
+
+		.mem_valid(mem_valid),
+                .mem_addr (mem_addr ),
+                .mem_wdata(mem_wdata),
+                .mem_wstrb(mem_wstrb),
+                .mem_instr(mem_instr),
+                .mem_ready(mem_ready),
+                .mem_rdata(mem_rdata)
+	);
+
 
 	picorv32 #(
 		.ENABLE_COUNTERS     (ENABLE_COUNTERS     ),
@@ -2703,13 +2743,13 @@ module picorv32_axi #(
 		.resetn   (resetn),
 		.trap     (trap  ),
 
-		.mem_valid(mem_valid),
-		.mem_addr (mem_addr ),
-		.mem_wdata(mem_wdata),
-		.mem_wstrb(mem_wstrb),
-		.mem_instr(mem_instr),
-		.mem_ready(mem_ready),
-		.mem_rdata(mem_rdata),
+		.mem_valid(cpu_valid),
+		.mem_addr (cpu_addr ),
+		.mem_wdata(cpu_wdata),
+		.mem_wstrb(cpu_wstrb),
+		.mem_instr(cpu_instr),
+		.mem_ready(cpu_ready),
+		.mem_rdata(cpu_rdata),
 
 		.pcpi_valid(pcpi_valid),
 		.pcpi_insn (pcpi_insn ),
