@@ -130,7 +130,7 @@ module picorv32_cache #(
 
                 case (l1_cache_state) 
                         IDLE: begin
-                                if (sb_empty == 0) begin // pop from SB
+                                if (sb_empty == 0) begin // drive signals from SB
                                         mem_valid = ~xfer_wait;
                                         mem_addr  = sb_addr [sb_head];
                                         mem_wdata = sb_data [sb_head];
