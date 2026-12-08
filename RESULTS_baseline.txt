@@ -1,0 +1,247 @@
+===============================================================================
+L1 CACHE MEASUREMENTS
+===============================================================================
+Baseline configuration unless otherwise stated:
+    L1_LINES = 64, L1_LINE_WORDS = 4 (1 KB cache), SB_DEPTH = 4
+All runs reported here pass the golden checksum, element count and completion
+marker checks.
+
+
+1. METHODOLOGY AND VALIDATION
+
+All measurements were taken under Vivado xsim. Each configuration is a
+named module in cache_tb_cfg.sv, so a configuration is selected by setting the
+simulation top rather than by editing parameters, and the full set is executed
+as a single batch.
+
+Every run is self checking. The benchmark writes a checksum, an element count
+and a completion marker to known addresses, and the testbench reads them back
+over the bus after the core traps and compares them against values emitted by
+the build script. A run that does not report status=PASS is discarded.
+
+Two independent instruments are used throughout. The cache reports its own hit
+and miss counts, while the testbench counts AXI read beats on the bus and
+separates instruction from data traffic using ARPROT[2], without consulting the
+cache. Agreement between the two is the basis for treating either as reliable;
+section 2 gives the figures.
+
+The eighteen configurations that predate the single write port modification to
+the cache were re-run after it. All eighteen produce identical output before
+and after, establishing that the change is behaviourally neutral.
+
+
+2. EFFECT OF THE CACHE
+
+The measurements in the remaining sections compare cache configurations against
+one another. To establish that the cache provides a benefit at all, the same
+benchmarks were executed on the Lab 5 PicoRV32, which contains no cache, under
+identical conditions: the same memory model, the same latency, the same binary,
+the same loader and the same counters. The two cores differ only by the
+presence of picorv32_cache in the memory path.
+
+Cycle counts at latency 8:
+
+    benchmark      no cache      cached    speedup
+    row major       126,945      46,649      2.72x
+    column major    127,297      76,543      1.66x
+    ws256            80,474      25,983      3.10x
+    ws1024          320,847     132,420      2.42x
+
+The counters are corroborated by this comparison. The total read requests
+observed by the cache equal the total AXI reads issued by the uncached design,
+exactly, on all four benchmarks:
+
+    benchmark      cached (hits + misses)      uncached (AXI reads)
+    row major                      11,540                    11,540
+    column major                   11,572                    11,572
+    ws256                           7,455                     7,455
+    ws1024                         29,726                    29,726
+
+Separating the AXI traffic by type shows where the benefit originates.
+
+    instruction read beats      no cache      cached
+    row major                     10,516         184
+    column major                  10,548         188
+    ws256                          6,431         164
+    ws1024                        25,630         560
+
+    data read beats             no cache      cached
+    row major                      1,024       1,120
+    column major                   1,024       4,096
+    ws256                          1,024         376
+    ws1024                         4,096       4,480
+
+Instruction traffic falls by a factor of 39 to 57, since the benchmark loops
+are small enough to remain resident. Data traffic is neutral or increased on
+three of the four benchmarks. The row and column benchmarks reference each
+array element exactly once, so no temporal reuse is available and only line
+utilisation remains: row major breaks even at 1,024 beats, while column major
+incurs a fourfold penalty. ws1024 exhibits reuse but exceeds capacity, so each
+pass refetches the set. ws256 is the only case in which the data cache provides
+a clear benefit, at 376 beats against 1,024, because the working set fits within
+capacity and three of the four passes consist entirely of hits.
+
+This decomposition also qualifies the reported hit rate. The 83.34% figure for
+column major is produced predominantly by the instruction stream; the data
+portion of that run records 1,024 accesses and 1,024 misses, a hit rate of zero.
+
+The no cache control is implemented as picorv32_axi_nocache, a copy of the AXI
+wrapper in which the core drives the AXI adapter directly. It instantiates the
+same picorv32 core and the same picorv32_axi_adapter as the cached design, so
+the presence of picorv32_cache in the memory path is the only difference
+between a control run and a cached run.
+
+
+3. PRINCIPAL RESULT
+
+Row major and column major traversal perform an identical quantity of work on
+an identical array and produce an identical checksum (0x0007FE00). They differ
+only in the order in which memory is accessed.
+
+    traversal        ar_instr    ar_data    cycles (latency 8)
+    row major             184      1,120                46,649
+    column major          188      4,096                76,543
+
+Column major issues exactly 4,096 data read beats for 1,024 array accesses,
+which corresponds to one complete four word line fill per access. Row major
+issues 1,120, of which 1,024 correspond to the array, which is one fill per
+four accesses. The ratio between them is exactly L1_LINE_WORDS.
+
+Section 7 establishes that the majority of this difference is attributable to
+conflict misses rather than to line utilisation alone.
+
+
+4. MEMORY LATENCY SWEEP
+
+bench_row_32 and bench_col_32, 1024 element array.
+
+    latency   row cycles   col cycles   ratio   row misses   col misses
+          1       37,521       46,555   1.24x          327        1,072
+          8       46,649       76,543   1.64x          327        1,072
+         16       57,081      110,815   1.94x          327        1,072
+
+Miss counts are invariant across latency, as expected: the access pattern is
+unchanged and only the cost of a miss varies. Hit rates are 89.23% for row
+major and 83.34% for column major.
+
+The widening ratio demonstrates that the benefit of locality scales with the
+miss penalty. At a one cycle memory the advantage is modest; at sixteen cycles
+it approaches a factor of two.
+
+
+5. LINE SIZE SWEEP
+
+Latency 8, with total capacity held constant at 1 KB (128x2, 64x4, 32x8), so
+that line size is the only independent variable and capacity effects are not
+confounded with it.
+
+    words/line   lines   row misses   row cycles   col misses   col cycles
+             2     128          572       45,029        1,074       55,163
+             4      64          327       46,649        1,072       76,543
+             8      32          254       53,927        1,094      121,222
+
+Row major miss counts fall with increasing line size, but by less than half per
+doubling (572, 327, 254), because additional words per line are obtained at the
+cost of line count when capacity is fixed. Row major cycle counts nevertheless
+increase across the sweep: there are fewer misses, but each transfers more
+beats.
+
+Column major behaves inversely. Its miss count does not fall, and at eight
+words per line it increases (1,074, 1,072, 1,094), because thirty two lines are
+insufficient to hold a stride 32 walk in a direct mapped cache. Cycle counts
+more than double, since each access incurs an eight word fill from which only
+one word is used. Increasing line size is therefore only beneficial where the
+additional words are subsequently referenced.
+
+For comparison, an earlier sweep that varied capacity alongside line size
+(L1_LINES fixed at 64, giving 512 B, 1 KB and 2 KB) produced row major miss
+counts of 612, 327 and 194. The reduction to 194 at eight words per line is
+attributable to the larger capacity rather than to line size.
+
+
+6. WORKING SET SWEEP
+
+Latency 8, four passes over a working set of N words, 1 KB cache.
+
+    words   bytes   misses     cycles   hit rate
+       64     256       88      8,703     92.07%
+      128     512      104     14,463     93.93%
+      256   1,024      136     25,983     94.88%
+      512   2,048      635     66,426     92.53%
+    1,024   4,096    1,261    132,420     92.56%
+
+The inflection occurs at 256 words, which corresponds exactly to the 1 KB
+capacity of the cache. Below that threshold miss counts remain close to the
+compulsory minimum, since the working set is retained between passes. Above it
+each pass refetches the entire set and miss counts rise by roughly a factor of
+five.
+
+
+7. STRIDE PADDING
+
+Latency 8, 1 KB cache, with the array declared as N=33 rather than N=32. The
+benchmark is otherwise identical; the effect of the additional column is to
+make the row stride 132 bytes, which is not a power of two.
+
+    configuration        cycles   misses   ar_data
+    column, N=32         76,543    1,072     4,096
+    column, N=33         54,256      462     1,572
+    row,    N=33         50,033      359     1,212
+    row,    N=32         46,649      327     1,120
+
+Column major becomes 29% faster and its miss count falls by 57% as a result of
+a single column of padding. The ratio of column major to row major cycles falls
+from 1.64x to 1.08x.
+
+This result separates conflict misses from line utilisation, which the N=32
+configurations report as a single figure. A column traversal references thirty
+two distinct lines while the cache holds sixty four, so under full associativity
+all thirty two would remain resident and columns 1, 2 and 3 would hit on lines
+already fetched during column 0. The unused words of each line are therefore not
+inherently wasted; they are lost because the lines are evicted before the
+traversal returns to them.
+
+Eviction occurs because a 128 byte stride into a 1024 byte direct mapped cache
+maps to set (i*8) mod 64, which yields only eight distinct sets out of sixty
+four. Thirty two lines therefore contend for eight locations. At a stride of 132
+bytes the traversal distributes across the available sets.
+
+Measured against a compulsory floor of approximately 300 misses:
+
+    N=32 column major    1,072 total, approximately 770 attributable to conflict
+    N=33 column major      462 total, approximately 140 attributable to conflict
+
+Padding eliminates approximately 82% of the conflict misses.
+
+The conclusion is therefore not simply that row major traversal benefits from
+spatial locality. It is that a power of two row length restricts a direct mapped
+cache to one eighth of its sets, and that locality determines which traversal
+absorbs the resulting cost.
+
+
+8. STORE BUFFER DEPTH
+
+Row major, latency 8.
+
+    SB_DEPTH     cycles     AXI writes
+           2     46,649          1,027
+           4     46,649          1,027
+           8     46,649          1,027
+          16     46,649          1,027
+
+Store buffer depth beyond two entries does not affect these benchmarks. Cycle
+counts and write counts are identical across the sweep, because the core does
+not issue stores at a rate sufficient to fill the buffer. This is a negative
+result, but a useful one: it indicates that store buffer capacity is not a
+constraint for these access patterns and that area spent on additional entries
+would not be recovered in performance.
+
+
+9. INSTRUMENTATION CONTROL
+
+Row major, latency 8, with CACHE_STATS=0:
+
+    46,649 cycles, axi.ar_total = 1,304, identical to the CACHE_STATS=1 run.
+
+The statistics counters therefore have no effect on timing, and measurements
+taken with them enabled are valid.

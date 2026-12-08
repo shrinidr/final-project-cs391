@@ -1,7 +1,6 @@
 `timescale 1ns / 1ps
 // =============================================================================
-// cache_tb_cfg.sv - named configurations of cache_tb, one module each
-//
+
 //
 // Golden values come from build.sh, which prints them when it builds a hex:
 //
@@ -12,10 +11,11 @@
 //   bench_ws_512_4                SUM=32'h0007FC00  COUNT=2048
 //   bench_ws_1024_4               SUM=32'h001FF800  COUNT=4096
 //
-// =============================================================================
+
 
 // ------------------------------------------------- memory latency sweep ----
-
+// Same access pattern at three miss penalties. Miss counts must come out
+// identical across the three; only the cost of a miss changes.
 
 module cfg_row_lat1 ();
     cache_tb #(.HEX_PATH("bench_row_32.hex"), .TAG("row32_lat1"),
@@ -137,3 +137,55 @@ module cfg_row_nostats ();
                .MEM_LATENCY(8), .L1_LINES(64), .L1_LINE_WORDS(4),
                .CACHE_STATS(0)) u ();
 endmodule
+
+// -------------------------------------------------------- stride padding ---
+// Identical benchmark at N=33 instead of N=32, so the row stride (132 bytes)
+// stops being a power of two. Nothing else changes.
+//
+// At N=32 the stride is 128 bytes, and a column walk lands in sets
+// (i*8) mod 64, which is only 8 distinct sets out of 64. Thirty-two lines
+// fight over eight slots and evict each other before the next column reuses
+// them. At N=33 the stride is not a multiple of the line size, the walk
+// spreads across the sets, and most of those lines survive.
+//
+// This is what separates conflict misses from spatial locality. Without it
+// the two effects are reported as one number.
+
+module cfg_pad_row33 ();
+    cache_tb #(.HEX_PATH("bench_row_33.hex"), .TAG("row33_pad"),
+               .GOLDEN_SUM(32'h00090A20), .GOLDEN_COUNT(1089),
+               .MEM_LATENCY(8), .L1_LINES(64), .L1_LINE_WORDS(4)) u ();
+endmodule
+
+module cfg_pad_col33 ();
+    cache_tb #(.HEX_PATH("bench_col_33.hex"), .TAG("col33_pad"),
+               .GOLDEN_SUM(32'h00090A20), .GOLDEN_COUNT(1089),
+               .MEM_LATENCY(8), .L1_LINES(64), .L1_LINE_WORDS(4)) u ();
+endmodule
+
+// ----------------------------------------------------- store buffer depth ---
+// SB_DEPTH=4 is the default and is covered by cfg_row_lat8.
+// 2, 8 and 16 all produce identical cycle counts: the core cannot issue
+// stores fast enough to fill the buffer, so depth past 2 buys nothing here.
+
+module cfg_sb2 ();
+    cache_tb #(.HEX_PATH("bench_row_32.hex"), .TAG("row32_sb2"),
+               .GOLDEN_SUM(32'h0007FE00), .GOLDEN_COUNT(1024),
+               .MEM_LATENCY(8), .L1_LINES(64), .L1_LINE_WORDS(4),
+               .SB_DEPTH(2)) u ();
+endmodule
+
+module cfg_sb8 ();
+    cache_tb #(.HEX_PATH("bench_row_32.hex"), .TAG("row32_sb8"),
+               .GOLDEN_SUM(32'h0007FE00), .GOLDEN_COUNT(1024),
+               .MEM_LATENCY(8), .L1_LINES(64), .L1_LINE_WORDS(4),
+               .SB_DEPTH(8)) u ();
+endmodule
+
+module cfg_sb16 ();
+    cache_tb #(.HEX_PATH("bench_row_32.hex"), .TAG("row32_sb16"),
+               .GOLDEN_SUM(32'h0007FE00), .GOLDEN_COUNT(1024),
+               .MEM_LATENCY(8), .L1_LINES(64), .L1_LINE_WORDS(4),
+               .SB_DEPTH(16)) u ();
+endmodule
+
