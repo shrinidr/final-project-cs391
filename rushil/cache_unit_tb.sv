@@ -9,18 +9,7 @@
 //
 //   fake CPU  --cpu_*-->  picorv32_cache  --mem_*-->  fake memory
 //       |
-//       +--> golden[] : what memory SHOULD hold. Every write updates it,
-//                       every read is checked against it.
-//
-// Run (Icarus, from the repo root):
-//   iverilog -g2012 -s cache_unit_tb -o .unit.vvp \
-//       rushil/cache_unit_tb.sv picorv32_cache.sv && vvp .unit.vvp
-//
-// In Vivado: add this file and picorv32_cache.sv, set cache_unit_tb as top.
-//
-// Default cache geometry: 64 lines x 4 words = 1 KB, 16-byte lines.
-//   addr = [31:10] tag | [9:4] index | [3:2] word | [1:0] byte
-//   -> addresses exactly 1 KB (0x400) apart map to the SAME line.
+//       +--> golden[] : what memory should hold.
 //
 // The directed tests run in order and share cache state, so each one uses
 // lines no earlier test has touched (unless it means to):
@@ -400,16 +389,16 @@ module cache_unit_tb;
     endtask
 
     task automatic test_instr_flag();
-        int before = mem_instr_reads;
+        int instr_before = mem_instr_reads;
 
         cpu_read(32'h0C0, 1'b1);
         check_eq("instr_flag", "mem_instr reads (instr fill)",
-                 mem_instr_reads - before, L1_LINE_WORDS);
+                 mem_instr_reads - instr_before, L1_LINE_WORDS);
 
-        before = mem_instr_reads;
+        instr_before = mem_instr_reads;
         cpu_read(32'h0D0, 1'b0);
         check_eq("instr_flag", "mem_instr reads (data fill)",
-                 mem_instr_reads - before, 0);
+                 mem_instr_reads - instr_before, 0);
         $display("%s: done", "instr_flag");
     endtask
 
