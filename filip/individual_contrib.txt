@@ -1,0 +1,7 @@
+
+Reflection:
+I thought the cache implementation was pretty interesting. It's one thing to understand at a high level but after implementing and thinking about cache and the design space, I think I have a stronger understanding and intuition. Looking backwards, there were some optimizations that were left on the table, like store buffer merging. If two writes can be merged in the SB, then merge them, and other optimizations I wrote about in the report itself. I also wanted to implement the L2 set associative cache with PLRU replacement polcy and WB since this would then cover a lot of the important core ideas in the theory of caching.
+
+
+
+I wrote the RTL for the cache itself. I wrote the writeup corresponding to the implementation details, and code explanation, I also synthesized in Vivado, and got the area reports and interpreted them to make sure the RTL is what I expected.
